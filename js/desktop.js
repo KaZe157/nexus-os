@@ -3,17 +3,34 @@
   const launcher = document.getElementById("launcher");
   const clock = document.getElementById("clock");
   const activeTitle = document.getElementById("active-title");
-  let zIndex = 10;
-  let drag = null;
-
-  const apps = {
-    files: { title: "File Explorer", html: '<p class="muted">NEXUS workspace</p><div class="file-row"><span>📁</span><div><strong>Documents</strong><div class="muted">Local demo folder</div></div></div><div class="file-row"><span>📁</span><div><strong>Downloads</strong><div class="muted">Local demo folder</div></div></div><div class="file-row"><span>📄</span><div><strong>Welcome.txt</strong><div class="muted">A sample file in the prototype</div></div></div><p class="muted">These are interface placeholders. Real file access will use iOS file-picker permissions.</p>' },
-    notes: { title: "Notes", html: '<textarea id="notes-area" class="note-editor" placeholder="Write something..."></textarea><p class="muted">Saved locally in this browser on this device.</p>' },
-    terminal: { title: "Terminal — prototype", html: '<div class="terminal-box"><div>NEXUS OS [browser shell]</div><div>Copyright (c) NEXUS Project</div><br><div>$ help</div><div>Available demo commands: help, about, clear</div><br><div class="warning">Notice: this is not a Linux terminal yet.</div><div class="warning">Linux guest integration is a separate development milestone.</div><div id="terminal-output"></div><form id="terminal-form"><span>$ </span><input id="terminal-input" aria-label="Terminal command" autocomplete="off" spellcheck="false" style="background:transparent;border:0;outline:0;color:#a8e8c4;font:inherit;width:80%"></form></div>' },
-    calculator: { title: "Calculator", html: '<div class="calc"><input id="calc-display" class="calc-display" value="0" readonly><div class="calc-grid">' + ["7","8","9","÷","4","5","6","×","1","2","3","−","0",".","C","+","="].map(k => '<button data-calc="'+k+'">'+k+'</button>').join("") + '</div></div>' },
-    settings: { title: "System Settings", html: '<div class="setting-row"><span>System</span><strong>NEXUS OS prototype</strong></div><div class="setting-row"><span>Runtime</span><strong>Safari / WebKit</strong></div><div class="setting-row"><span>Storage</span><strong>Browser-local</strong></div><div class="setting-row"><span>Linux engine</span><strong class="muted">Not integrated yet</strong></div><p class="muted">The goal is to add an experimental local Linux guest without jailbreak. iOS controls process execution, memory and background activity.</p>' },
-    about: { title: "About NEXUS OS", html: '<h2 style="margin-top:0">NEXUS OS</h2><p>An experimental desktop environment designed around the capabilities and restrictions of iPhone.</p><p class="muted">Stage 1: desktop shell and offline assets.<br>Stage 2: persistent virtual filesystem.<br>Stage 3: evaluate a local Linux emulator.<br>Stage 4: optional native iOS wrapper if a Mac build environment becomes available.</p><p class="muted">This project does not replace iOS and does not jailbreak the device.</p>' }
+  const desktop = document.getElementById("desktop");
+  const APP_BASE = new URL("./apps/", new URL("./js/desktop.js", document.baseURI));
+  const WALLPAPERS = [
+    { id: "default", name: "Nexus" },
+    { id: "dusk", name: "Dusk" },
+    { id: "ocean", name: "Harbor" },
+    { id: "ember", name: "Ember" }
+  ];
+  const APPS = {
+    files: { title: "Files", file: "files.js" },
+    notes: { title: "Notes", file: "notes.js" },
+    terminal: { title: "Terminal — prototype", file: "terminal.js" },
+    calculator: { title: "Calculator", file: "calculator.js" },
+    settings: { title: "System Settings", file: "settings.js" },
+    about: { title: "About NEXUS OS", file: "about.js" }
   };
+
+  window.NexusApps = window.NexusApps || {};
+  const loading = new Map();
+  let zIndex = 10;
+  let focused = null;
+  let interaction = null;
+  let spawn = 0;
+  let userActed = false;
+  let restoring = false;
+  let sessionTimer = 0;
+  let resizeRaf = 0;
+  let askedPersist = false;
 
   function updateClock() {
     clock.textContent = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" }).format(new Date());
@@ -21,123 +38,449 @@
   updateClock();
   setInterval(updateClock, 15000);
 
+  function layerBox() {
+    return {
+      w: layer.clientWidth || document.documentElement.clientWidth || 360,
+      h: layer.clientHeight || window.innerHeight || 480
+    };
+  }
+
+  function clampNum(value, min, max) {
+    if (max < min) return min;
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function clampGeo(geo, box) {
+    const bounds = box || layerBox();
+    const w = clampNum(geo.w || 360, Math.min(220, bounds.w), bounds.w);
+    const h = clampNum(geo.h || 280, Math.min(160, bounds.h), bounds.h);
+    const x = clampNum(geo.x || 0, Math.min(0, 48 - w), Math.max(0, bounds.w - 48));
+    const y = clampNum(geo.y || 0, 0, Math.max(0, bounds.h - 36));
+    return {
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      maximized: !!geo.maximized,
+      minimized: !!geo.minimized,
+      z: geo.z || 0
+    };
+  }
+
+  function defaultGeo() {
+    const box = layerBox();
+    const phone = box.w < 700;
+    const w = phone ? Math.max(240, box.w - 12) : Math.min(600, Math.max(320, box.w - 80));
+    const h = phone ? Math.max(240, box.h - 12) : Math.min(460, Math.max(280, box.h - 48));
+    const step = spawn % 6;
+    spawn += 1;
+    const x = phone ? 6 : (box.w - w) / 2 + step * 22;
+    const y = phone ? 6 : (box.h - h) / 2 + step * 18;
+    return clampGeo({ x: x, y: y, w: w, h: h }, box);
+  }
+
+  function applyGeo(win, geo) {
+    const next = clampGeo(geo);
+    win._geo = { x: next.x, y: next.y, w: next.w, h: next.h };
+    win.style.width = next.w + "px";
+    win.style.height = next.h + "px";
+    win.classList.toggle("maximized", next.maximized);
+    win.classList.toggle("minimized", next.minimized);
+    win.style.transform = next.maximized ? "none" : "translate3d(" + next.x + "px," + next.y + "px,0)";
+  }
+
+  function applyWallpaper(id) {
+    for (const wall of WALLPAPERS) {
+      desktop.classList.toggle("wall-" + wall.id, wall.id === id && id !== "default");
+    }
+  }
+
+  function setWallpaper(id) {
+    const known = WALLPAPERS.some(wall => wall.id === id) ? id : "default";
+    applyWallpaper(known);
+    if (window.NexusStorage) NexusStorage.settings.set("wallpaper", known);
+  }
+
   function focusWindow(win) {
-    document.querySelectorAll(".window").forEach(w => w.classList.remove("focused"));
-    win.style.zIndex = ++zIndex;
-    win.classList.add("focused");
+    if (!win || !win.isConnected) return;
+    if (focused !== win) {
+      if (focused && focused.isConnected) focused.classList.remove("focused");
+      focused = win;
+      zIndex += 1;
+      win.style.zIndex = String(zIndex);
+      win.classList.add("focused");
+    }
     activeTitle.textContent = win.dataset.title || "Desktop";
   }
 
-  function openApp(name) {
+  function topWindow() {
+    let best = null;
+    let bestZ = -1;
+    layer.querySelectorAll(".window").forEach(win => {
+      if (win.classList.contains("minimized")) return;
+      const z = Number(win.style.zIndex) || 0;
+      if (z >= bestZ) {
+        bestZ = z;
+        best = win;
+      }
+    });
+    return best;
+  }
+
+  function scheduleSession() {
+    if (restoring) return;
+    if (sessionTimer) clearTimeout(sessionTimer);
+    sessionTimer = setTimeout(saveSession, 500);
+  }
+
+  function saveSession() {
+    sessionTimer = 0;
+    if (!window.NexusStorage) return;
+    const windows = [];
+    layer.querySelectorAll(".window").forEach(win => {
+      const geo = win._geo || { x: 16, y: 16, w: 360, h: 280 };
+      const item = {
+        app: win.dataset.app,
+        x: Math.round(geo.x),
+        y: Math.round(geo.y),
+        w: Math.round(geo.w),
+        h: Math.round(geo.h),
+        maximized: win.classList.contains("maximized"),
+        minimized: win.classList.contains("minimized"),
+        z: Number(win.style.zIndex) || 0
+      };
+      if (typeof win._getState === "function") {
+        try { item.state = win._getState() || null; } catch (error) { item.state = null; }
+      }
+      windows.push(item);
+    });
+    Promise.resolve(NexusStorage.session.save({ windows })).catch(() => {});
+  }
+
+  function persistNow() {
+    if (sessionTimer) {
+      clearTimeout(sessionTimer);
+      sessionTimer = 0;
+    }
+    saveSession();
+    if (window.NexusStorage && typeof NexusStorage.flush === "function") NexusStorage.flush();
+  }
+
+  function maybePersist() {
+    if (askedPersist || !window.NexusStorage) return;
+    askedPersist = true;
+    NexusStorage.requestPersistence().catch(() => {});
+  }
+
+  function ensureApp(name) {
+    const meta = APPS[name];
+    if (!meta) return Promise.reject(new Error("Unknown app"));
+    if (window.NexusApps[name]) return Promise.resolve(window.NexusApps[name]);
+    if (loading.has(name)) return loading.get(name);
+    const pending = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL(meta.file, APP_BASE).href;
+      script.async = true;
+      script.onload = () => {
+        if (window.NexusApps[name]) resolve(window.NexusApps[name]);
+        else reject(new Error("This app didn't start."));
+      };
+      script.onerror = () => reject(new Error("Couldn't download this app. Check your connection and try again."));
+      document.head.appendChild(script);
+    }).catch(error => {
+      loading.delete(name);
+      throw error;
+    });
+    loading.set(name, pending);
+    return pending;
+  }
+
+  function control(action, glyph, label) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.dataset.action = action;
+    el.setAttribute("aria-label", label);
+    el.textContent = glyph;
+    return el;
+  }
+
+  function createWindow(name, title) {
+    const win = document.createElement("section");
+    win.className = "window";
+    win.dataset.app = name;
+    win.dataset.title = title;
+    win.setAttribute("role", "dialog");
+    win.setAttribute("aria-label", title);
+    const bar = document.createElement("header");
+    bar.className = "window-titlebar";
+    const heading = document.createElement("span");
+    heading.className = "window-title";
+    heading.textContent = title;
+    const controls = document.createElement("div");
+    controls.className = "window-controls";
+    controls.append(control("minimize", "−", "Minimize"), control("maximize", "□", "Maximize"), control("close", "×", "Close"));
+    bar.append(heading, controls);
+    const body = document.createElement("div");
+    body.className = "window-content";
+    const grip = document.createElement("div");
+    grip.className = "window-resize";
+    grip.setAttribute("aria-hidden", "true");
+    win.append(bar, body, grip);
+    return win;
+  }
+
+  async function openApp(name, opts) {
+    opts = opts || {};
     if (name === "launcher") {
       launcher.classList.toggle("hidden");
       return;
     }
     launcher.classList.add("hidden");
-    const existing = document.querySelector('.window[data-app="' + name + '"]');
-    if (existing) { existing.classList.remove("minimized"); focusWindow(existing); return; }
-    const app = apps[name];
-    if (!app) return;
-    const win = document.createElement("section");
-    win.className = "window";
-    win.dataset.app = name;
-    win.dataset.title = app.title;
-    win.style.zIndex = ++zIndex;
-    win.innerHTML = '<header class="window-titlebar"><span class="window-title">' + app.title + '</span><div class="window-controls"><button data-action="minimize" aria-label="Minimize">−</button><button data-action="maximize" aria-label="Maximize">□</button><button data-action="close" aria-label="Close">×</button></div></header><div class="window-content">' + app.html + '</div>';
+    const meta = APPS[name];
+    if (!meta) return;
+    const existing = layer.querySelector('.window[data-app="' + name + '"]');
+    if (existing) {
+      existing.classList.remove("minimized");
+      if (opts.restore && opts.geometry && !userActed) applyGeo(existing, opts.geometry);
+      focusWindow(existing);
+      if (opts.path) {
+        if (typeof existing._acceptPath === "function") existing._acceptPath(opts.path);
+        else existing._pendingPath = opts.path;
+      }
+      if (!opts.restore) scheduleSession();
+      return;
+    }
+    const win = createWindow(name, meta.title);
+    const geo = opts.geometry ? clampGeo(opts.geometry) : defaultGeo();
+    if (opts.restore && opts.geometry && opts.geometry.z) {
+      zIndex = Math.max(zIndex, Number(opts.geometry.z) || zIndex);
+      win.style.zIndex = String(opts.geometry.z);
+    }
+    if (opts.path) win._pendingPath = opts.path;
+    applyGeo(win, geo);
     layer.appendChild(win);
+    if (!geo.minimized) focusWindow(win);
+    const content = win.querySelector(".window-content");
+    const slow = setTimeout(() => {
+      content.textContent = "Opening…";
+    }, 150);
+    try {
+      const app = await ensureApp(name);
+      clearTimeout(slow);
+      const title = app.title || meta.title;
+      win.dataset.title = title;
+      win.querySelector(".window-title").textContent = title;
+      win.setAttribute("aria-label", title);
+      if (focused === win) activeTitle.textContent = title;
+      content.textContent = "";
+      await app.launch(win, content, opts);
+    } catch (error) {
+      clearTimeout(slow);
+      content.textContent = "";
+      const message = document.createElement("p");
+      message.className = "muted";
+      message.textContent = error && error.message ? error.message : "This app couldn't open.";
+      content.append(message);
+    }
+    if (!opts.restore && !restoring) scheduleSession();
+  }
+
+  function applyAction(win, action) {
+    if (action === "close") {
+      if (focused === win) focused = null;
+      win.remove();
+      const next = topWindow();
+      if (next) focusWindow(next);
+      else activeTitle.textContent = "Desktop";
+      scheduleSession();
+      return;
+    }
+    if (action === "minimize") {
+      win.classList.add("minimized");
+      if (focused === win) focused = null;
+      const next = topWindow();
+      if (next) focusWindow(next);
+      else activeTitle.textContent = "Desktop";
+      scheduleSession();
+      return;
+    }
+    if (action === "maximize") {
+      const maximized = win.classList.toggle("maximized");
+      if (maximized) win.style.transform = "none";
+      else if (win._geo) applyGeo(win, win._geo);
+      scheduleSession();
+    }
+  }
+
+  function applyFrame() {
+    const current = interaction;
+    if (!current) return;
+    current.raf = 0;
+    const win = current.win;
+    if (current.mode === "drag") {
+      const maxX = Math.max(0, current.lw - 48);
+      const minX = Math.min(0, 48 - current.w);
+      const maxY = Math.max(0, current.lh - 36);
+      const x = clampNum(current.x + current.dx, minX, maxX);
+      const y = clampNum(current.y + current.dy, 0, maxY);
+      win._geo.x = x;
+      win._geo.y = y;
+      win.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+      return;
+    }
+    const maxW = Math.max(160, current.lw - Math.max(0, current.x));
+    const maxH = Math.max(140, current.lh - Math.max(0, current.y));
+    const w = clampNum(current.w + current.dx, Math.min(240, maxW), maxW);
+    const h = clampNum(current.h + current.dy, Math.min(180, maxH), maxH);
+    win._geo.w = w;
+    win._geo.h = h;
+    win.style.width = w + "px";
+    win.style.height = h + "px";
+  }
+
+  function onPointerDown(event) {
+    maybePersist();
+    const handle = event.target.closest(".window-resize");
+    const bar = !handle && event.target.closest(".window-titlebar");
+    if (!handle && !bar) return;
+    if (bar && event.target.closest("button")) return;
+    const win = (handle || bar).closest(".window");
+    if (!win || win.classList.contains("maximized") || !win._geo) return;
     focusWindow(win);
-    if (name === "notes") {
-      const area = win.querySelector("#notes-area");
-      area.value = localStorage.getItem("nexus-notes") || "";
-      area.addEventListener("input", () => localStorage.setItem("nexus-notes", area.value));
+    const box = layerBox();
+    interaction = {
+      mode: handle ? "resize" : "drag",
+      pointerId: event.pointerId,
+      win: win,
+      sx: event.clientX,
+      sy: event.clientY,
+      x: win._geo.x,
+      y: win._geo.y,
+      w: win._geo.w,
+      h: win._geo.h,
+      lw: box.w,
+      lh: box.h,
+      dx: 0,
+      dy: 0,
+      raf: 0
+    };
+    win.classList.add(handle ? "resizing" : "dragging");
+    document.body.classList.add("is-interacting");
+    try { (handle || bar).setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+  }
+
+  function onPointerMove(event) {
+    const current = interaction;
+    if (!current || event.pointerId !== current.pointerId) return;
+    current.dx = event.clientX - current.sx;
+    current.dy = event.clientY - current.sy;
+    if (!current.raf) current.raf = requestAnimationFrame(applyFrame);
+  }
+
+  function endInteraction(event) {
+    const current = interaction;
+    if (!current || event.pointerId !== current.pointerId) return;
+    const moved = current.dx !== 0 || current.dy !== 0;
+    if (current.raf) cancelAnimationFrame(current.raf);
+    if (moved) applyFrame();
+    current.win.classList.remove("dragging", "resizing");
+    document.body.classList.remove("is-interacting");
+    interaction = null;
+    if (moved) scheduleSession();
+  }
+
+  document.addEventListener("pointerdown", onPointerDown, { passive: true });
+  document.addEventListener("pointermove", onPointerMove, { passive: true });
+  document.addEventListener("pointerup", endInteraction, { passive: true });
+  document.addEventListener("pointercancel", endInteraction, { passive: true });
+
+  document.addEventListener("click", event => {
+    const opener = event.target.closest("[data-open]");
+    if (opener) {
+      userActed = true;
+      maybePersist();
+      openApp(opener.dataset.open);
     }
-    if (name === "terminal") setupTerminal(win);
-    if (name === "calculator") setupCalculator(win);
-  }
-
-  function setupTerminal(win) {
-    const form = win.querySelector("#terminal-form");
-    const input = win.querySelector("#terminal-input");
-    const output = win.querySelector("#terminal-output");
-    form.addEventListener("submit", e => {
-      e.preventDefault();
-      const cmd = input.value.trim();
-      const line = document.createElement("div");
-      line.textContent = "$ " + cmd;
-      output.appendChild(line);
-      const result = document.createElement("div");
-      if (cmd === "help") result.textContent = "help · about · clear";
-      else if (cmd === "about") result.textContent = "NEXUS browser shell. Linux is not connected yet.";
-      else if (cmd === "clear") { output.innerHTML = ""; input.value = ""; return; }
-      else if (cmd) result.textContent = "Command not found in demo shell.";
-      output.appendChild(result);
-      input.value = "";
-    });
-  }
-
-  function setupCalculator(win) {
-    const display = win.querySelector("#calc-display");
-    let expression = "";
-    win.querySelectorAll("[data-calc]").forEach(button => button.addEventListener("click", () => {
-      const key = button.dataset.calc;
-      if (key === "C") expression = "";
-      else if (key === "=") {
-        try {
-          const safe = expression.replace(/÷/g, "/").replace(/×/g, "*").replace(/−/g, "-");
-          if (!/^[0-9+*/().\s-]+$/.test(safe)) throw new Error("invalid");
-          const value = Function('"use strict"; return (' + safe + ')')();
-          expression = Number.isFinite(value) ? String(value) : "";
-        } catch { expression = "Error"; }
-      } else if (expression === "Error") expression = key;
-      else expression += key;
-      display.value = expression || "0";
-    }));
-  }
-
-  document.addEventListener("click", e => {
-    const open = e.target.closest("[data-open]");
-    if (open) openApp(open.dataset.open);
-    const action = e.target.closest("[data-action]");
-    if (action) {
-      const win = action.closest(".window");
-      if (action.dataset.action === "close") win.remove();
-      if (action.dataset.action === "minimize") { win.classList.add("minimized"); win.style.display = "none"; }
-      if (action.dataset.action === "maximize") win.classList.toggle("maximized");
-      if (!document.querySelector(".window")) activeTitle.textContent = "Desktop";
+    const actionEl = event.target.closest("[data-action]");
+    if (actionEl) {
+      const win = actionEl.closest(".window");
+      if (win) applyAction(win, actionEl.dataset.action);
     }
-    const win = e.target.closest(".window");
-    if (win) focusWindow(win);
+    const win = event.target.closest(".window");
+    if (win && win.isConnected) focusWindow(win);
   });
 
   document.getElementById("close-launcher").addEventListener("click", () => launcher.classList.add("hidden"));
 
-  document.addEventListener("pointerdown", e => {
-    const bar = e.target.closest(".window-titlebar");
-    if (!bar || e.target.closest("button")) return;
-    const win = bar.closest(".window");
-    if (win.classList.contains("maximized")) return;
-    focusWindow(win);
-    const rect = win.getBoundingClientRect();
-    drag = { win, startX: e.clientX, startY: e.clientY, left: rect.left, top: rect.top };
-    bar.setPointerCapture(e.pointerId);
-  });
-  document.addEventListener("pointermove", e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    drag.win.style.left = (drag.left + dx) + "px";
-    drag.win.style.top = (drag.top + dy) + "px";
-    drag.win.style.transform = "none";
-  });
-  document.addEventListener("pointerup", () => { drag = null; });
-
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape") launcher.classList.add("hidden");
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") launcher.classList.add("hidden");
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
       launcher.classList.toggle("hidden");
     }
   });
+
+  window.addEventListener("resize", () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const box = layerBox();
+      let changed = false;
+      layer.querySelectorAll(".window").forEach(win => {
+        if (!win._geo || win.classList.contains("maximized")) return;
+        const next = clampGeo({
+          x: win._geo.x,
+          y: win._geo.y,
+          w: win._geo.w,
+          h: win._geo.h,
+          minimized: win.classList.contains("minimized")
+        }, box);
+        if (next.x !== win._geo.x || next.y !== win._geo.y || next.w !== win._geo.w || next.h !== win._geo.h) {
+          applyGeo(win, next);
+          changed = true;
+        }
+      });
+      if (changed) scheduleSession();
+    });
+  }, { passive: true });
+
+  window.addEventListener("pagehide", persistNow, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persistNow();
+  }, { passive: true });
+
+  async function restoreSession() {
+    if (!window.NexusStorage) return;
+    let session = null;
+    try { session = await NexusStorage.session.load(); } catch (error) { return; }
+    if (!session || !Array.isArray(session.windows) || !session.windows.length) return;
+    restoring = true;
+    const windows = session.windows.slice().sort((a, b) => (a.z || 0) - (b.z || 0));
+    try {
+      for (const item of windows) {
+        if (userActed || !item || !APPS[item.app]) continue;
+        await openApp(item.app, { geometry: item, state: item.state || null, restore: true });
+      }
+    } finally {
+      restoring = false;
+    }
+  }
+
+  window.NexusDesktop = {
+    wallpapers: WALLPAPERS,
+    setWallpaper: setWallpaper,
+    openApp: openApp,
+    remember: scheduleSession
+  };
+
+  if (window.NexusStorage) {
+    NexusStorage.ready.then(async () => {
+      try {
+        applyWallpaper(await NexusStorage.settings.get("wallpaper", "default"));
+      } catch (error) { /* keep the default wallpaper */ }
+      await restoreSession();
+    }).catch(() => {});
+  }
 
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js").catch(() => {}));
