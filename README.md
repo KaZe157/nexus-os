@@ -14,6 +14,7 @@ Milestone 0.4 adds a Browser. Milestone 0.3 still runs a real Linux shell on the
 - Browser with an address bar, tabs, back/forward/reload, DuckDuckGo search, and bookmarks and history saved on this device
 - Terminal boots Alpine Linux 3.25 on this device with [v86](https://github.com/copy/v86) and gives you a shell
 - The NEXUS file workspace is shared with Linux at `/nexus`
+- Linux can install a small shelf of programs (`nano`, `curl`, `less`, `htop`, `file`) with `apk`, including after you reload. The shelf is stored with NEXUS, so it does not depend on another website
 - Wallpaper and open-window layout restored after reload
 - PWA manifest and service worker so the shell, and the Linux image, open offline after the first visit
 
@@ -44,6 +45,8 @@ In Safari Private Browsing the desktop still opens. Files last only until you cl
 3. Type `ls /nexus`, `cat /nexus/Documents/Welcome.txt`, and `uname -a`.
 4. `echo hello > /nexus/Documents/from-linux.txt`, then look at that file in Files.
 5. On iPhone, tap **Keyboard** if the on-screen keyboard does not appear. **Ctrl** holds until the next key (Ctrl-C stops a program). A hardware keyboard works when the terminal is focused.
+6. Install a program: `apk update` and then `apk add nano`. `nano --version` should print a version. `curl`, `less`, `htop`, and `file` install the same way. BusyBox `wget` is already there.
+7. Reload the page, open Terminal, and run `nano --version` again. The program is installed again from the shelf. Files you saved in `/nexus` are still there. A file you left only inside Linux (for example in `/root`) is not.
 
 Linux does not start until Terminal is opened. Hiding the window, or leaving Safari, pauses it so the desktop stays responsive. Opening Terminal again continues the same session until the tab is discarded.
 
@@ -66,7 +69,7 @@ NEXUS OS targets iPhone 15 and newer (A16, A17 Pro, and later) on a current iOS 
 
 Window movement uses `translate3d` and is applied once per frame. Pointer listeners are passive, and IndexedDB is not on that path: the workspace is cached in memory, and writes are batched and debounced. App scripts download the first time that app opens. The dock is the only frosted-glass blur, so large windows stay opaque and cheap to move.
 
-The emulator runs in a Web Worker, not on the thread that draws the desktop. Guest RAM is 128 MB, plus a small VGA buffer, which is the budget chosen for a Safari tab on iPhone 15. The JIT inside v86 can use more memory if you run a lot of programs; if iOS reloads the tab, open Terminal again. Linux pauses on `visibilitychange` and when the Terminal window is minimized or closed.
+The emulator runs in a Web Worker, not on the thread that draws the desktop. Guest RAM is 128 MB, plus a small VGA buffer, which is the budget chosen for a Safari tab on iPhone 15. The JIT inside v86 can use more memory if you run a lot of programs; if iOS reloads the tab, open Terminal again. Linux pauses on `visibilitychange` and when the Terminal window is minimized or closed. Package downloads run in that same worker, so the desktop keeps moving while `apk` is fetching.
 
 A full memory snapshot is not saved. v86 can export one, but it is about as large as the guest RAM. Writing that into IndexedDB from Safari is slow and often fails, and restoring it would put the shared folder back to the moment of the snapshot. Your files are the durable state. A command that is still running is not kept after the tab goes away. Within one visit, pause and resume keep the running system in memory, which is the fast path.
 
@@ -74,7 +77,7 @@ A full memory snapshot is not saved. v86 can export one, but it is about as larg
 
 - [x] **0.1 — Desktop shell.** Window manager, dock, launcher, demo apps, PWA manifest, offline app shell.
 - [x] **0.2 — Local storage.** IndexedDB virtual filesystem, File Manager, Notes saved as files, persisted wallpaper and window layout. If IndexedDB is blocked, the desktop still runs for the session.
-- [x] **0.3 — Linux.** Alpine Linux 3.25 in Terminal, emulated by v86 in a worker, serial console on xterm.js, shared folder at `/nexus`, offline caching of the image. No guest network. No RAM snapshot (explained above). A desktop Chrome session reached the shell in about 5 seconds, and the desktop stayed at 60fps while it booted. An iPhone will be slower. See [Limits](#limits).
+- [x] **0.3 — Linux.** Alpine Linux 3.25 in Terminal, emulated by v86 in a worker, serial console on xterm.js, shared folder at `/nexus`, offline caching of the image. No RAM snapshot (explained above). The guest can install the built-in program shelf over v86's fetch network. It cannot open a general internet connection. A desktop Chrome session reached the shell in about 5 seconds, and the desktop stayed at 60fps while it booted. An iPhone will be slower. See [Limits](#limits).
 - [x] **0.4 — Browser.** Address bar, DuckDuckGo search, back/forward/reload, tabs, bookmarks, and history saved with the rest of the workspace. Pages that allow embedding open in the window. Google, YouTube, DuckDuckGo's own site, and others that refuse show an "open in Safari" page. No proxy. The page surface is `js/browser/webview.js`, so a later App Store build can swap the iframe for a real web view. See [How the Browser is wired](#how-the-browser-is-wired).
 - [ ] **0.5 — Native wrapper.** A native iOS wrapper may improve integration, but building and signing it requires Apple's supported toolchain. iOS still does not permit replacing the operating system or running arbitrary persistent background services. The Browser is the first piece ready for that swap (`capacitor/nexus-webview/`).
 
@@ -82,11 +85,31 @@ A full memory snapshot is not saved. v86 can export one, but it is about as larg
 
 - **Emulator:** v86 (BSD-2-Clause) and SeaBIOS / SeaVGABIOS (LGPL-2.1), stored under `vendor/v86/`. Versions and checksums are in `vendor/v86/NOTICE.md`.
 - **Guest:** Alpine Linux 3.25.0, 32-bit, kernel `7.3.7-1-virt`, plus Alpine's minirootfs. v86 cannot run 64-bit kernels. The image is `vendor/linux/vmlinuz` and `vendor/linux/initrd.gz`. The kernel is unmodified. Source links and licenses are in `vendor/linux/NOTICE.md`.
-- **Shell:** the init script in the initrd (`vendor/linux/init`) mounts the 9p share and starts BusyBox `sh` on the serial port. It does not start OpenRC. `uname -a` reports the Alpine kernel. `/etc/alpine-release` reads `3.25.0`.
+- **Shell:** the init script in the initrd (`vendor/linux/init`) mounts the 9p share, brings up the virtual network, and starts BusyBox `sh` on the serial port. It does not start OpenRC. `uname -a` reports the Alpine kernel. `/etc/alpine-release` reads `3.25.0`.
 - **Terminal:** xterm.js 6 and the fit addon, MIT, under `vendor/xterm/`. They are loaded only when Terminal opens. Output is batched to the desktop about every frame.
 - **Shared files:** v86's built-in 9p server is the whole NEXUS text workspace. Linux mounts it at `/nexus` with `cache=none`, so a read sees the current file and a write is reported back. The desktop applies those writes to IndexedDB (origin `linux`, so they are not sent straight back). Notes and Files refresh when Linux changes a file. Very large or non-text files stay inside Linux only, because the workspace stores text.
-- **Offline:** the service worker cache is `nexus-shell-v4` and precaches the emulator, firmware, kernel, initrd, terminal UI, and the Browser.
-- **Network:** the guest has no network. A real socket is impossible from a web page, and the relays v86 can use are third-party services. This build does not depend on one. `ping` and `apk add` will not work. That is a limit, not a temporary bug.
+- **Offline:** the service worker cache is `nexus-shell-v4` and precaches the emulator, firmware, kernel, initrd, terminal UI, the package shelf, and the Browser. After one online visit, `apk add nano` works with the network off.
+- **Network:** v86's fetch backend, in the worker, with no relay. The guest is given `192.168.86.100` directly. This virt kernel has no packet socket, so DHCP cannot be used; those are the addresses the fetch backend already uses. The emulator answers DNS. What you can and cannot download is in [Installing programs](#installing-programs).
+
+## Installing programs
+
+A web page cannot open a normal network connection. The ways to give this Linux a network, and what NEXUS uses, are:
+
+1. **v86's fetch network (this is the default).** The guest sends ordinary HTTP. The browser repeats that download with `fetch()`. No relay and no extra service. It works for files on this same site, and for any other site that explicitly allows the browser to read the response (CORS). Alpine's package servers were checked from here: they answer the download, and they do not send the header a browser needs, so `apk` cannot use them directly. Safari has the same rule. A service worker cannot bypass it either.
+2. **A package shelf on this site (also the default).** NEXUS carries a small set of official Alpine 3.25 packages and serves them from the same place as the desktop. `apk update` and `apk add nano` use that shelf. It works offline after the first visit, because the service worker saved the files. The list is in `cat /etc/nexus-shelf` and in `vendor/linux/NOTICE.md`.
+3. **A proxy you choose (off unless you turn it on).** Settings has **Optional package proxy**. It is blank by default. If you paste an address, Linux sends package downloads and other web requests through it, and Alpine's real `main` and `community` catalogs are added. The proxy can see those addresses and the files, and it can go away. NEXUS does not pick a public proxy for you. A prefix such as `https://your-proxy.example/` is appended with the real address. If the proxy wants that address escaped, use `https://your-proxy.example/?u={url}`. On the public site the proxy itself has to be `https://`, because the page is. Use **Restart** in Terminal after saving.
+4. **A full relay (not included).** v86 can also send raw Ethernet or TCP over a WebSocket to a relay. That would make `ssh` and real `ping` work, and the relay would carry every connection. Public relays are someone else's computer. This build does not point at one.
+
+DNS inside the guest is answered by the emulator (every name points at the virtual router, and the web address is taken from the HTTP `Host` line). Certificates for shelf downloads are the browser's, not a bundle inside Linux, because the browser does the HTTPS request. `http://` is what you type in Linux. `https://` from inside Linux is not connected. When the page is already HTTPS, the browser still fetches the `http://` address securely.
+
+Programs you add are remembered as a list on this device. The next time Linux boots, it installs that list again from the shelf. That is fast and works offline. It is not a disk image of the running system: configuration you changed under `/etc`, and files you left in `/root`, start over. Put work you care about in `/nexus`.
+
+### What a future iPhone app would unlock
+
+Wrapping this page with Capacitor does not, by itself, give Linux a raw socket. The web view still uses the browser's fetch rules. Two things in that native build would go further, both without a paid service and without a jailbreak:
+
+- Turning on Capacitor's native HTTP (so `fetch` is done by the app, not by page CORS) would let the same fetch network reach Alpine's real servers and other websites. `apk add` could install anything in the catalog. It would still be HTTP only: no `ssh`, and `ping` would still be the emulator answering itself.
+- A small relay inside the app, using the phone's own network stack, would give Linux real TCP. The guest would talk to that relay on the phone. No company in the middle. That is the piece that would make programs such as `ssh` possible. iOS would still suspend the app in the background, and the phone would still not be a Linux host.
 
 ## How the Browser is wired
 
@@ -117,6 +140,7 @@ The method names, events, and a Swift starting point are in `capacitor/nexus-web
 - There is no shared-memory fast path. GitHub Pages cannot send the headers browsers require for `SharedArrayBuffer`, so v86 schedules itself with a nested worker instead. The desktop thread is still free.
 - The shell is serial (`ttyS0`), not a graphical Linux desktop. The on-screen terminal follows the window size; the guest's line editor keeps the serial port's default width.
 - Private Browsing cannot keep files after the tab closes.
+- Linux cannot open a raw internet connection from the browser. `ping` is answered inside the emulator and does not prove the internet works. `ssh` and other non-HTTP programs cannot reach the outside. See [Installing programs](#installing-programs).
 
 ## On an iPhone
 
@@ -129,16 +153,16 @@ Use iPhone 15 or newer, in Safari (or a Home Screen icon you added from Safari):
 5. Type `cat /nexus/Documents/Welcome.txt`.
 6. Switch to Files and confirm the same Welcome.txt is there.
 7. Hide NEXUS (swipe home) and come back. The desktop should still move, and Terminal should still be the same session if iOS did not reload the tab.
-8. Turn on airplane mode, kill the tab, and open NEXUS again. The desktop and Terminal should still load.
+8. Turn on airplane mode, kill the tab, and open NEXUS again. The desktop and Terminal should still load. `apk add nano` should still work, because the shelf was saved on the phone.
 9. Open Browser, search for a word, then open `example.com`. Star it, reload NEXUS, and confirm the bookmark is still there. Try `google.com` and use **Open in Safari**.
 
 ## Technical direction
 
 1. **Desktop shell:** PWA with HTML, CSS, and JavaScript.
 2. **Local persistence:** IndexedDB workspace (milestone 0.2) and offline assets. Text files are memory-cached; the Linux image is a static file cached by the service worker, not loaded until Terminal opens.
-3. **Linux:** v86 in a worker, Alpine 3.25 over a serial console, NEXUS files shared through 9p. No guest network and no RAM snapshots, for the reasons above.
+3. **Linux:** v86 in a worker, Alpine 3.25 over a serial console, NEXUS files shared through 9p. HTTP through the browser's fetch, plus a same-origin package shelf. No RAM snapshots, for the reasons above.
 4. **Browser:** an iframe behind `js/browser/webview.js`. Search is DuckDuckGo's free API plus Wikipedia. Bookmarks, history, and downloads stay in the local workspace.
-5. **Native option:** a native iOS wrapper may improve integration, but building and signing it requires Apple's supported development toolchain. The same Browser adapter can then use a Capacitor `WKWebView` (`capacitor/nexus-webview/`). iOS still does not permit replacing the operating system or running arbitrary persistent background services.
+5. **Native option:** a native iOS wrapper may improve integration, but building and signing it requires Apple's supported development toolchain. The same Browser adapter can then use a Capacitor `WKWebView` (`capacitor/nexus-webview/`). That native build is also what would let Linux reach more of the network, as described under [Installing programs](#installing-programs). iOS still does not permit replacing the operating system or running arbitrary persistent background services.
 
 ## Constraints we will not pretend away
 
@@ -146,7 +170,7 @@ Use iPhone 15 or newer, in Safari (or a Home Screen icon you added from Safari):
 - A PWA cannot become a native Linux host or gain unrestricted filesystem access.
 - External-display behaviour is controlled by iOS and does not provide a general-purpose DeX-style independent desktop to a web app.
 - A local emulator runs within browser/app resource limits; it is not equivalent to a native Linux installation.
-- The Linux guest cannot open network connections without a relay, and this project does not add one.
+- A website cannot open raw network sockets. Linux can download from addresses the page itself is allowed to download. It cannot replace that rule.
 - The Browser cannot show a site that forbids framing. That is the site's choice. The App Store web view is what removes the limit, not a proxy.
 
 ## Project principles

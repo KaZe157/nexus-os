@@ -87,11 +87,50 @@
       }
       content.append(label, choices);
 
-      const linux = row("Linux", "Alpine, in Terminal");
+      const linux = row("Linux", "Alpine, with a program shelf");
       const foot = document.createElement("p");
       foot.className = "muted";
-      foot.textContent = "Terminal starts Alpine Linux on this iPhone. Your files are shared at /nexus. Linux has no network connection. It pauses when Terminal is hidden or you leave NEXUS. NEXUS does not jailbreak the device.";
+      foot.textContent = "Terminal starts Alpine Linux on this iPhone. Your files are shared at /nexus. apk add installs nano, curl, less, htop, and file from a shelf stored with NEXUS. Nothing is sent to another company for those. Linux pauses when Terminal is hidden or you leave NEXUS. NEXUS does not jailbreak the device.";
       content.append(linux.el, foot);
+
+      const proxyLabel = document.createElement("p");
+      proxyLabel.className = "setting-label";
+      proxyLabel.textContent = "Optional package proxy";
+      const proxyHelp = document.createElement("p");
+      proxyHelp.className = "muted";
+      proxyHelp.textContent = "Alpine's own download site does not let a website fetch packages. The shelf above does not need a proxy. If you want every Alpine package, or downloads from other sites, paste a proxy you run yourself. NEXUS will send those web addresses through it, so the proxy can see them and can stop working. Leave this blank to stay on the shelf only. A saved change applies the next time Linux starts.";
+      const proxyInput = document.createElement("input");
+      proxyInput.type = "text";
+      proxyInput.className = "setting-input";
+      proxyInput.spellcheck = false;
+      proxyInput.autocapitalize = "off";
+      proxyInput.autocomplete = "off";
+      proxyInput.placeholder = "https://your-proxy.example/{url}";
+      proxyInput.setAttribute("aria-label", "Optional package proxy address");
+      const savedProxy = await storage.settings.get("linux.corsProxy", "");
+      proxyInput.value = typeof savedProxy === "string" ? savedProxy : "";
+      const proxyStatus = document.createElement("p");
+      proxyStatus.className = "muted";
+      const saveProxy = document.createElement("button");
+      saveProxy.type = "button";
+      saveProxy.className = "block-button";
+      saveProxy.textContent = "Save proxy";
+      saveProxy.addEventListener("click", () => {
+        const text = proxyInput.value.trim();
+        const valid = !text || (/^https?:\/\//i.test(text) && text.length <= 300 && !/[\s<>]/.test(text));
+        if (!valid) {
+          proxyStatus.textContent = "That address needs to start with http:// or https:// and stay on one line.";
+          return;
+        }
+        storage.settings.set("linux.corsProxy", text).then(() => {
+          proxyStatus.textContent = text
+            ? "Saved. If Linux is already open, tap Restart in Terminal. Otherwise this is used the next time it starts."
+            : "Proxy cleared. Linux stays on the built-in shelf. Tap Restart in Terminal if Linux is already open.";
+        }).catch(() => {
+          proxyStatus.textContent = "Couldn't save the proxy on this device.";
+        });
+      });
+      content.append(proxyLabel, proxyHelp, proxyInput, saveProxy, proxyStatus);
     }
   };
 })();
