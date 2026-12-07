@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101522">
+  <meta name="description" content="NEXUS OS — an experimental local-first desktop environment for iPhone.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./css/desktop.css">
+  <title>NEXUS OS</title>
+</head>
+<body>
+  <main id="desktop" class="desktop">
+    <div class="wallpaper-glow"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">N</span><span>NEXUS</span><span class="edition">OS</span></div>
+      <div class="topbar-center" id="active-title">Desktop</div>
+      <div class="system-status"><span class="status-dot"></span><span id="clock">--:--</span></div>
+    </header>
+
+    <section class="desktop-area" id="desktop-area" aria-label="Desktop">
+      <div class="welcome">
+        <p class="eyebrow">LOCAL-FIRST • EXPERIMENTAL</p>
+        <h1>Your space.<br><span>Your system.</span></h1>
+        <p class="welcome-copy">A desktop environment prototype running in your browser. Built to explore what's possible on iPhone — without jailbreak.</p>
+        <button class="primary-button" data-open="files">Open workspace <span>↗</span></button>
+      </div>
+      <nav class="desktop-icons" aria-label="Desktop shortcuts">
+        <button class="desktop-icon" data-open="files"><span>▤</span><small>Files</small></button>
+        <button class="desktop-icon" data-open="notes"><span>✎</span><small>Notes</small></button>
+        <button class="desktop-icon" data-open="terminal"><span>⌘</span><small>Terminal</small></button>
+        <button class="desktop-icon" data-open="about"><span>◈</span><small>About NEXUS</small></button>
+      </nav>
+      <div id="window-layer" class="window-layer"></div>
+    </section>
+
+    <footer class="dock-wrap">
+      <nav class="dock" aria-label="Application dock">
+        <button class="dock-app" data-open="launcher" aria-label="App launcher">◉</button>
+        <span class="dock-divider"></span>
+        <button class="dock-app" data-open="files" aria-label="Files">▤</button>
+        <button class="dock-app" data-open="notes" aria-label="Notes">✎</button>
+        <button class="dock-app" data-open="calculator" aria-label="Calculator">＋</button>
+        <button class="dock-app" data-open="terminal" aria-label="Terminal">⌘</button>
+        <span class="dock-divider"></span>
+        <button class="dock-app" data-open="settings" aria-label="Settings">⚙</button>
+      </nav>
+    </footer>
+    <div id="launcher" class="launcher hidden">
+      <div class="launcher-heading"><strong>Applications</strong><button id="close-launcher" aria-label="Close">×</button></div>
+      <div class="launcher-grid">
+        <button data-open="files"><span>▤</span>Files</button>
+        <button data-open="notes"><span>✎</span>Notes</button>
+        <button data-open="calculator"><span>＋</span>Calculator</button>
+        <button data-open="terminal"><span>⌘</span>Terminal</button>
+        <button data-open="settings"><span>⚙</span>Settings</button>
+        <button data-open="about"><span>◈</span>About</button>
+      </div>
+    </div>
+  </main>
+  <script src="./js/desktop.js" defer></script>
+</body>
+</html>
