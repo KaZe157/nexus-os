@@ -430,7 +430,7 @@
     for (const child of kids) collect(child, acc);
   }
 
-  function relocate(path, next) {
+  function relocate(path, next, origin) {
     const source = requireEntry(path);
     if (path === "/") throw fail("root", "The home folder stays where it is.");
     if (entries.has(next)) throw fail("exists", "That name is already used.");
@@ -462,7 +462,7 @@
       dirtyEntries.set(movedPath, "put");
     }
     scheduleFlush();
-    emit({ type: "relocate", from: path, to: next });
+    emit({ type: "relocate", from: path, to: next, origin: origin || "app" });
     return publish(entries.get(next));
   }
 
@@ -498,7 +498,7 @@
     return booted ? Promise.resolve().then(run) : ready.then(run);
   }
 
-  function write(path, text) {
+  function write(path, text, origin) {
     const run = () => {
       const target = normalize(path);
       if (target === "/") throw fail("root", "Choose a file name.");
@@ -521,6 +521,7 @@
       link(row.parent, target);
       dirtyEntries.set(target, "put");
       scheduleFlush();
+      emit({ type: "write", path: target, origin: origin || "app" });
       return publish(row);
     };
     if (!booted) return ready.then(run);
@@ -528,7 +529,7 @@
     catch (error) { return Promise.reject(error); }
   }
 
-  function mkdir(path) {
+  function mkdir(path, origin) {
     const run = () => {
       const target = normalize(path);
       if (target === "/") return publish(entries.get("/"));
@@ -537,12 +538,13 @@
       const row = makeFolder(target);
       remember(row);
       scheduleFlush();
+      emit({ type: "mkdir", path: target, origin: origin || "app" });
       return publish(row);
     };
     return booted ? Promise.resolve().then(run) : ready.then(run);
   }
 
-  function rename(path, newName) {
+  function rename(path, newName, origin) {
     const run = () => {
       const target = normalize(path);
       const entry = requireEntry(target);
@@ -550,12 +552,12 @@
       const name = assertName(newName);
       const next = join(entry.parent, name);
       if (next === target) return publish(entry);
-      return relocate(target, next);
+      return relocate(target, next, origin);
     };
     return booted ? Promise.resolve().then(run) : ready.then(run);
   }
 
-  function move(path, destDir) {
+  function move(path, destDir, origin) {
     const run = () => {
       const target = normalize(path);
       const dest = normalize(destDir);
@@ -567,12 +569,12 @@
       }
       const next = join(dest, entry.name);
       if (next === target) return publish(entry);
-      return relocate(target, next);
+      return relocate(target, next, origin);
     };
     return booted ? Promise.resolve().then(run) : ready.then(run);
   }
 
-  function remove(path) {
+  function remove(path, origin) {
     const run = () => {
       const target = normalize(path);
       if (target === "/") throw fail("root", "The home folder cannot be deleted.");
@@ -588,7 +590,7 @@
         dirtyEntries.set(old, "del");
       }
       scheduleFlush();
-      emit({ type: "remove", path: target });
+      emit({ type: "remove", path: target, origin: origin || "app" });
     };
     return booted ? Promise.resolve().then(run) : ready.then(run);
   }

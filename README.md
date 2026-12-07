@@ -6,15 +6,17 @@ NEXUS OS explores how far a desktop-style computing environment can go inside Ap
 
 ## Current status
 
-Milestone 0.2 is a browser desktop with a real on-device workspace:
+Milestone 0.3 runs a real Linux shell on the iPhone, inside the browser:
 
 - Desktop, dock, app launcher, and draggable, resizable windows
 - Virtual filesystem (folders and text files) stored in IndexedDB
-- Files, Notes, Calculator, Settings, and a demo Terminal
+- Files, Notes, Calculator, Settings, and Terminal
+- Terminal boots Alpine Linux 3.25 on this device with [v86](https://github.com/copy/v86) and gives you a shell
+- The NEXUS file workspace is shared with Linux at `/nexus`
 - Wallpaper and open-window layout restored after reload
-- PWA manifest and service worker so the shell opens offline
+- PWA manifest and service worker so the shell, and the Linux image, open offline after the first visit
 
-**Important:** The Terminal is a demo shell, not Linux. Files are a private workspace inside the browser, not the iPhone's system filesystem. This project does not replace iOS and does not jailbreak the device.
+**Important:** Files are a private workspace inside the browser, not the iPhone's system filesystem. Linux is an emulator inside that same sandbox. This project does not replace iOS and does not jailbreak the device.
 
 ## Run it
 
@@ -22,30 +24,82 @@ The project is static HTML, CSS, and JavaScript. Publish the repository with Git
 
 For local development, serve the repository root over HTTP. Service workers do not work from a plain `file://` URL.
 
+```sh
+python3 -m http.server 8080
+```
+
+Then open `http://localhost:8080/`.
+
 ## Try the workspace
 
 Open Files → Documents → Welcome.txt. Change the text, pick a wallpaper in Settings, move a window, then reload. The file, wallpaper, and window layout should still be there. After the first online load, the same check works offline.
 
-In Safari Private Browsing the desktop still opens. Files last only until you close the tab, and Settings says so.
+In Safari Private Browsing the desktop still opens. Files last only until you close the tab, and Settings says so. Linux can still boot for that visit, but a saved snapshot of its memory is not kept (see below).
+
+## Try Linux
+
+1. Open Terminal from the dock or the desktop.
+2. Wait until the window says Alpine is ready. The first boot loads the emulator and the Linux image. Later boots in the same visit are immediate, because Linux is only paused.
+3. Type `ls /nexus`, `cat /nexus/Documents/Welcome.txt`, and `uname -a`.
+4. `echo hello > /nexus/Documents/from-linux.txt`, then look at that file in Files.
+5. On iPhone, tap **Keyboard** if the on-screen keyboard does not appear. **Ctrl** holds until the next key (Ctrl-C stops a program). A hardware keyboard works when the terminal is focused.
+
+Linux does not start until Terminal is opened. Hiding the window, or leaving Safari, pauses it so the desktop stays responsive. Opening Terminal again continues the same session until the tab is discarded.
 
 ## Performance & device target
 
 NEXUS OS targets iPhone 15 and newer (A16, A17 Pro, and later) on a current iOS Safari. Older phones are not a goal.
 
-Window movement uses `translate3d` and is applied once per frame. Pointer listeners are passive, and IndexedDB is not on that path: the workspace is cached in memory, and writes are batched and debounced. A future virtual-machine disk belongs in blob storage and is not loaded at startup. App scripts download the first time that app opens. The dock is the only frosted-glass blur, so large windows stay opaque and cheap to move.
+Window movement uses `translate3d` and is applied once per frame. Pointer listeners are passive, and IndexedDB is not on that path: the workspace is cached in memory, and writes are batched and debounced. App scripts download the first time that app opens. The dock is the only frosted-glass blur, so large windows stay opaque and cheap to move.
+
+The emulator runs in a Web Worker, not on the thread that draws the desktop. Guest RAM is 128 MB, plus a small VGA buffer, which is the budget chosen for a Safari tab on iPhone 15. The JIT inside v86 can use more memory if you run a lot of programs; if iOS reloads the tab, open Terminal again. Linux pauses on `visibilitychange` and when the Terminal window is minimized or closed.
+
+A full memory snapshot is not saved. v86 can export one, but it is about as large as the guest RAM. Writing that into IndexedDB from Safari is slow and often fails, and restoring it would put the shared folder back to the moment of the snapshot. Your files are the durable state. A command that is still running is not kept after the tab goes away. Within one visit, pause and resume keep the running system in memory, which is the fast path.
 
 ## Roadmap
 
 - [x] **0.1 — Desktop shell.** Window manager, dock, launcher, demo apps, PWA manifest, offline app shell.
 - [x] **0.2 — Local storage.** IndexedDB virtual filesystem, File Manager, Notes saved as files, persisted wallpaper and window layout. If IndexedDB is blocked, the desktop still runs for the session.
-- [ ] **0.3 — Linux experiment.** Evaluate an in-browser emulator such as v86 with a small guest. Performance, memory, browser lifecycle, and guest compatibility have to be tested on an iPhone before this path is chosen. The guest disk would use the blob storage API.
+- [x] **0.3 — Linux.** Alpine Linux 3.25 in Terminal, emulated by v86 in a worker, serial console on xterm.js, shared folder at `/nexus`, offline caching of the image. No guest network. No RAM snapshot (explained above). A desktop Chrome session reached the shell in about 5 seconds, and the desktop stayed at 60fps while it booted. An iPhone will be slower. See [Limits](#limits).
 - [ ] **0.4 — Native option.** A native iOS wrapper may improve integration, but building and signing it requires Apple's supported toolchain. iOS still does not permit replacing the operating system or running arbitrary persistent background services.
+
+## How Linux is wired
+
+- **Emulator:** v86 (BSD-2-Clause) and SeaBIOS / SeaVGABIOS (LGPL-2.1), stored under `vendor/v86/`. Versions and checksums are in `vendor/v86/NOTICE.md`.
+- **Guest:** Alpine Linux 3.25.0, 32-bit, kernel `7.3.7-1-virt`, plus Alpine's minirootfs. v86 cannot run 64-bit kernels. The image is `vendor/linux/vmlinuz` and `vendor/linux/initrd.gz`. The kernel is unmodified. Source links and licenses are in `vendor/linux/NOTICE.md`.
+- **Shell:** the init script in the initrd (`vendor/linux/init`) mounts the 9p share and starts BusyBox `sh` on the serial port. It does not start OpenRC. `uname -a` reports the Alpine kernel. `/etc/alpine-release` reads `3.25.0`.
+- **Terminal:** xterm.js 6 and the fit addon, MIT, under `vendor/xterm/`. They are loaded only when Terminal opens. Output is batched to the desktop about every frame.
+- **Shared files:** v86's built-in 9p server is the whole NEXUS text workspace. Linux mounts it at `/nexus` with `cache=none`, so a read sees the current file and a write is reported back. The desktop applies those writes to IndexedDB (origin `linux`, so they are not sent straight back). Notes and Files refresh when Linux changes a file. Very large or non-text files stay inside Linux only, because the workspace stores text.
+- **Offline:** the service worker cache is `nexus-shell-v3` and precaches the emulator, firmware, kernel, initrd, and terminal UI.
+- **Network:** the guest has no network. A real socket is impossible from a web page, and the relays v86 can use are third-party services. This build does not depend on one. `ping` and `apk add` will not work. That is a limit, not a temporary bug.
+
+## Limits
+
+- This is a PC emulator in JavaScript, not a native Linux install. It is slower than the iPhone's own CPU and uses a fixed 128 MB of guest memory.
+- Boot is lazy, but the first boot in a visit still has to emulate the firmware and the kernel. Pausing is instant; the next visit boots again.
+- iOS may kill a background tab under memory pressure. The files survive. The running shell does not.
+- There is no shared-memory fast path. GitHub Pages cannot send the headers browsers require for `SharedArrayBuffer`, so v86 schedules itself with a nested worker instead. The desktop thread is still free.
+- The shell is serial (`ttyS0`), not a graphical Linux desktop. The on-screen terminal follows the window size; the guest's line editor keeps the serial port's default width.
+- Private Browsing cannot keep files after the tab closes.
+
+## On an iPhone
+
+Use iPhone 15 or newer, in Safari (or a Home Screen icon you added from Safari):
+
+1. Open the GitHub Pages site once while online, and leave it until Terminal has booted at least one time. That stores the Linux image for offline use.
+2. Add to Home Screen if you want it standalone.
+3. Open Terminal. Wait for "Alpine is ready".
+4. Tap **Keyboard**, then type `uname -a` and Return.
+5. Type `cat /nexus/Documents/Welcome.txt`.
+6. Switch to Files and confirm the same Welcome.txt is there.
+7. Hide NEXUS (swipe home) and come back. The desktop should still move, and Terminal should still be the same session if iOS did not reload the tab.
+8. Turn on airplane mode, kill the tab, and open NEXUS again. The desktop and Terminal should still load.
 
 ## Technical direction
 
 1. **Desktop shell:** PWA with HTML, CSS, and JavaScript.
-2. **Local persistence:** IndexedDB workspace (milestone 0.2) and offline assets. Text files are memory-cached; large binaries stay in a separate blob store.
-3. **Linux experiment:** evaluate an in-browser emulator such as v86 with a compatible lightweight guest. Performance, memory pressure, browser lifecycle, and guest compatibility must be tested on-device before choosing this path.
+2. **Local persistence:** IndexedDB workspace (milestone 0.2) and offline assets. Text files are memory-cached; the Linux image is a static file cached by the service worker, not loaded until Terminal opens.
+3. **Linux:** v86 in a worker, Alpine 3.25 over a serial console, NEXUS files shared through 9p. No guest network and no RAM snapshots, for the reasons above.
 4. **Native option:** a native iOS wrapper may improve integration, but building and signing it requires Apple's supported development toolchain. iOS still does not permit replacing the operating system or running arbitrary persistent background services.
 
 ## Constraints we will not pretend away
@@ -53,7 +107,8 @@ Window movement uses `translate3d` and is applied once per frame. Pointer listen
 - iOS apps and browser tabs are sandboxed.
 - A PWA cannot become a native Linux host or gain unrestricted filesystem access.
 - External-display behaviour is controlled by iOS and does not provide a general-purpose DeX-style independent desktop to a web app.
-- A local emulator, if feasible, runs within browser/app resource limits; it is not equivalent to a native Linux installation.
+- A local emulator runs within browser/app resource limits; it is not equivalent to a native Linux installation.
+- The Linux guest cannot open network connections without a relay, and this project does not add one.
 
 ## Project principles
 
@@ -61,3 +116,12 @@ Window movement uses `translate3d` and is applied once per frame. Pointer listen
 - Local-first runtime: no remote PC or cloud compute.
 - Internet may be used for updates and optional online services, not as the machine running the desktop.
 - No jailbreak.
+
+## Licenses
+
+NEXUS application code in this repository is the project's own work. Third-party pieces are vendored so the app does not call a CDN at runtime:
+
+- v86, BSD-2-Clause: `vendor/v86/LICENSE`
+- SeaBIOS and VGA BIOS, LGPL-2.1: `vendor/v86/SeaBIOS-COPYING.LESSER`
+- Alpine Linux userland and the Linux kernel (GPL-2.0 for the kernel; other packages keep their own licenses): `vendor/linux/NOTICE.md`
+- xterm.js and the fit addon, MIT: `vendor/xterm/LICENSE` and `vendor/xterm/LICENSE-addon-fit`

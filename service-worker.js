@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-shell-v2";
+const CACHE_NAME = "nexus-shell-v3";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -6,12 +6,23 @@ const APP_FILES = [
   "./css/desktop.css",
   "./js/storage.js",
   "./js/desktop.js",
+  "./js/linux-worker.js",
   "./js/apps/files.js",
   "./js/apps/notes.js",
   "./js/apps/terminal.js",
   "./js/apps/calculator.js",
   "./js/apps/settings.js",
-  "./js/apps/about.js"
+  "./js/apps/about.js",
+  "./vendor/v86/libv86.js",
+  "./vendor/v86/v86.wasm",
+  "./vendor/v86/v86-fallback.wasm",
+  "./vendor/v86/seabios.bin",
+  "./vendor/v86/vgabios.bin",
+  "./vendor/linux/vmlinuz",
+  "./vendor/linux/initrd.gz",
+  "./vendor/xterm/xterm.js",
+  "./vendor/xterm/xterm.css",
+  "./vendor/xterm/addon-fit.js"
 ];
 
 self.addEventListener("install", event => {

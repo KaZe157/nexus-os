@@ -14,7 +14,7 @@
   const APPS = {
     files: { title: "Files", file: "files.js" },
     notes: { title: "Notes", file: "notes.js" },
-    terminal: { title: "Terminal — prototype", file: "terminal.js" },
+    terminal: { title: "Terminal", file: "terminal.js" },
     calculator: { title: "Calculator", file: "calculator.js" },
     settings: { title: "System Settings", file: "settings.js" },
     about: { title: "About NEXUS OS", file: "about.js" }
@@ -52,10 +52,18 @@
 
   function clampGeo(geo, box) {
     const bounds = box || layerBox();
-    const w = clampNum(geo.w || 360, Math.min(220, bounds.w), bounds.w);
-    const h = clampNum(geo.h || 280, Math.min(160, bounds.h), bounds.h);
-    const x = clampNum(geo.x || 0, Math.min(0, 48 - w), Math.max(0, bounds.w - 48));
-    const y = clampNum(geo.y || 0, 0, Math.max(0, bounds.h - 36));
+    const phone = bounds.w < 700;
+    const inset = phone ? 6 : 0;
+    const maxW = Math.max(160, bounds.w - inset * 2);
+    const maxH = Math.max(140, bounds.h - inset * 2);
+    const w = clampNum(geo.w || 360, Math.min(220, maxW), maxW);
+    const h = clampNum(geo.h || 280, Math.min(160, maxH), maxH);
+    const minX = phone ? inset : Math.min(0, 48 - w);
+    const maxX = phone ? Math.max(inset, bounds.w - w - inset) : Math.max(0, bounds.w - 48);
+    const minY = phone ? inset : 0;
+    const maxY = phone ? Math.max(inset, bounds.h - h - inset) : Math.max(0, bounds.h - 36);
+    const x = clampNum(geo.x || 0, minX, maxX);
+    const y = clampNum(geo.y || 0, minY, maxY);
     return {
       x: x,
       y: y,
@@ -413,8 +421,9 @@
   document.getElementById("close-launcher").addEventListener("click", () => launcher.classList.add("hidden"));
 
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") launcher.classList.add("hidden");
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    const typing = event.target.closest("input, textarea, .term-app");
+    if (event.key === "Escape" && !typing) launcher.classList.add("hidden");
+    if (!typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       launcher.classList.toggle("hidden");
     }
