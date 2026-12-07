@@ -1,0 +1,19 @@
+(() => {
+  window.NexusApps = window.NexusApps || {};
+  window.NexusApps.about = {
+    title: "About NEXUS OS",
+    launch(win, content) {
+      const heading = document.createElement("h2");
+      heading.textContent = "NEXUS OS";
+      const lead = document.createElement("p");
+      lead.textContent = "An experimental desktop environment designed around the capabilities and restrictions of iPhone.";
+      const body = document.createElement("p");
+      body.className = "muted";
+      body.textContent = "0.1 desktop shell and offline assets. 0.2 on-device files, notes, wallpaper, and window layout. Next: evaluate a local Linux emulator. A native iOS wrapper only if a Mac build environment becomes available.";
+      const foot = document.createElement("p");
+      foot.className = "muted";
+      foot.textContent = "Files live in this browser, not in the iOS Files app. This project does not replace iOS and does not jailbreak the device.";
+      content.append(heading, lead, body, foot);
+    }
+  };
+})();

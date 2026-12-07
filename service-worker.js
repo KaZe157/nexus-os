@@ -1,10 +1,17 @@
-const CACHE_NAME = "nexus-shell-v1";
+const CACHE_NAME = "nexus-shell-v2";
 const APP_FILES = [
   "./",
   "./index.html",
   "./manifest.json",
   "./css/desktop.css",
-  "./js/desktop.js"
+  "./js/storage.js",
+  "./js/desktop.js",
+  "./js/apps/files.js",
+  "./js/apps/notes.js",
+  "./js/apps/terminal.js",
+  "./js/apps/calculator.js",
+  "./js/apps/settings.js",
+  "./js/apps/about.js"
 ];
 
 self.addEventListener("install", event => {
