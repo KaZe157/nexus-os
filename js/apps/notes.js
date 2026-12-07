@@ -106,6 +106,10 @@
           pathEl.title = path;
           storage.settings.set("notes.path", path);
           if (window.NexusDesktop && NexusDesktop.remember) NexusDesktop.remember();
+        } else if (event.type === "write" && event.origin === "linux" && event.path === path && document.activeElement !== area) {
+          storage.fs.read(path).then(text => {
+            if (path === event.path && area.value !== text) area.value = text;
+          }).catch(() => {});
         } else if (event.type === "remove" && (path === event.path || path.startsWith(event.path + "/"))) {
           writable = false;
           area.readOnly = true;

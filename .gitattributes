@@ -1,0 +1,4 @@
+*.wasm binary
+*.bin binary
+*.gz binary
+vendor/linux/vmlinuz binary

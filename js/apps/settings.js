@@ -87,11 +87,10 @@
       }
       content.append(label, choices);
 
-      const linux = row("Linux engine", "Not integrated yet");
-      linux.strong.classList.add("muted");
+      const linux = row("Linux", "Alpine, in Terminal");
       const foot = document.createElement("p");
       foot.className = "muted";
-      foot.textContent = "An experimental local Linux guest is a later milestone. iOS still controls memory, processes, and background activity. NEXUS does not jailbreak the device.";
+      foot.textContent = "Terminal starts Alpine Linux on this iPhone. Your files are shared at /nexus. Linux has no network connection. It pauses when Terminal is hidden or you leave NEXUS. NEXUS does not jailbreak the device.";
       content.append(linux.el, foot);
     }
   };

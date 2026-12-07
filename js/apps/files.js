@@ -393,6 +393,26 @@
       win._go = path => {
         browse(path).catch(error => setStatus(error.message || "Couldn't open that folder."));
       };
+      let refreshTimer = 0;
+      const stopWatch = storage.subscribe(event => {
+        if (!win.isConnected) {
+          stopWatch();
+          return;
+        }
+        if (!event) return;
+        const touched = event.path || event.to || event.from;
+        if (!touched) return;
+        const parent = storage.path.parent(touched);
+        const inView = parent === cwd || touched === cwd || (event.from && storage.path.parent(event.from) === cwd);
+        if (!inView) return;
+        if (event.origin !== "linux" && event.type === "write") return;
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+          browse(cwd).catch(() => {
+            browse("/").catch(() => {});
+          });
+        }, 120);
+      });
       win._getState = () => ({ path: cwd });
       try {
         await browse(start);

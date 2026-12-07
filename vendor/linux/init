@@ -1,0 +1,40 @@
+#!/bin/sh
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mkdir -p /dev /nexus /root
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts 2>/dev/null
+
+echo "Alpine Linux $(cat /etc/alpine-release) ($(uname -r))"
+KVER=$(uname -r)
+BASE=/lib/modules/$KVER
+insmod "$BASE/netfs.ko" 2>/dev/null
+insmod "$BASE/9pnet.ko" 2>/dev/null
+insmod "$BASE/9pnet_virtio.ko" 2>/dev/null
+insmod "$BASE/9p.ko" 2>/dev/null
+
+mounted=0
+i=0
+while [ "$i" -lt 20 ]; do
+  if mount -t 9p -o trans=virtio,version=9p2000.L,msize=32768,cache=none host9p /nexus 2>/dev/null; then
+    mounted=1
+    break
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+
+if [ "$mounted" = 1 ]; then
+  echo "Your NEXUS files are in /nexus"
+  echo "Try:  ls /nexus    or    cat /nexus/Documents/Welcome.txt"
+else
+  echo "The shared folder did not mount. Linux still works."
+fi
+
+export HOME=/root
+export TERM=vt100
+export PS1='nexus:~# '
+cd /root
+exec setsid cttyhack /bin/sh
