@@ -17,6 +17,39 @@
     "Linux pauses when you hide Terminal or leave NEXUS.",
     "It does not keep a running program after you fully close the tab."
   ].join("\n");
+  const PACKAGES_PATH = "/Documents/Packages.txt";
+  const PACKAGES_TEXT = [
+    "Programs you can install in Terminal:",
+    "",
+    "  apk update",
+    "  apk add nano",
+    "",
+    "Also on this iPhone: curl, less, htop, and file.",
+    "BusyBox wget is already installed.",
+    "",
+    "A program you add is put back the next time Linux starts.",
+    "Save your own files in /nexus. Settings you change inside Linux do not stay.",
+    "",
+    "The open web is not included. Other Alpine programs need a proxy,",
+    "which you can type in Settings. Leave that blank to use only this shelf."
+  ].join("\n");
+
+  function cleanProxy(value) {
+    const text = String(value || "").trim();
+    if (!text || text.length > 300 || /[\s<>]/.test(text)) return "";
+    if (!/^https?:\/\//i.test(text)) return "";
+    return text;
+  }
+
+  function packageNames(list) {
+    const out = [];
+    const items = Array.isArray(list) ? list : String(list || "").split(/[\s,]+/);
+    for (let i = 0; i < items.length && out.length < 40; i += 1) {
+      const name = String(items[i] || "");
+      if (/^[a-z0-9+_.-]+$/i.test(name)) out.push(name);
+    }
+    return out;
+  }
 
   function url(path) {
     return new URL(path, ROOT).href;
@@ -73,7 +106,7 @@
     attach(next) {
       this.view = next;
       this.backlog.forEach(chunk => next.term.write(chunk));
-      if (this.ready) this.setStatus("Alpine is still running. Your files are in /nexus.", 100);
+      if (this.ready) this.setStatus("Alpine is still running. Your files are in /nexus. Try: apk add nano", 100);
       else if (this.started) this.setStatus("Booting Alpine…", 72);
       else this.setStatus("Linux starts in this window.", 0);
       this.watchPage();
@@ -128,9 +161,21 @@
           if (!(await storage.fs.exists(NOTE_PATH))) await storage.fs.write(NOTE_PATH, NOTE_TEXT);
           await storage.settings.set("linux.note", true);
         }
+        if (!(await storage.settings.get("linux.packagesNote", false))) {
+          if (!(await storage.fs.exists(PACKAGES_PATH))) await storage.fs.write(PACKAGES_PATH, PACKAGES_TEXT);
+          await storage.settings.set("linux.packagesNote", true);
+        }
         const snap = await snapshot(storage);
+        const packages = packageNames(await storage.settings.get("linux.packages", []));
+        const proxy = cleanProxy(await storage.settings.get("linux.corsProxy", ""));
         this.ensureWorker();
-        this.worker.postMessage({ type: "boot", dirs: snap.dirs, files: snap.files });
+        this.worker.postMessage({
+          type: "boot",
+          dirs: snap.dirs,
+          files: snap.files,
+          packages: packages,
+          proxy: proxy
+        });
         this.followStorage(storage);
         if (this.visible) this.worker.postMessage({ type: "resume" });
         else this.worker.postMessage({ type: "pause" });
@@ -190,6 +235,25 @@
       if (this.view) this.view.term.writeln("\r\n" + message);
     },
 
+    restart() {
+      if (this.worker) {
+        this.worker.onmessage = null;
+        this.worker.terminate();
+        this.worker = null;
+      }
+      this.failed = false;
+      this.started = false;
+      this.ready = false;
+      this.loads.clear();
+      this.backlog = [];
+      this.backlogBytes = 0;
+      if (this.view) {
+        this.view.term.reset();
+        this.view.retry.classList.add("hidden");
+      }
+      this.boot();
+    },
+
     retry() {
       if (this.worker) {
         this.worker.onmessage = null;
@@ -236,7 +300,9 @@
       if (message.type === "ready") {
         this.ready = true;
         const seconds = this.startedAt ? Math.max(1, Math.round((performance.now() - this.startedAt) / 1000)) : 0;
-        const label = seconds ? "Alpine is ready (" + seconds + "s). Your files are in /nexus." : "Alpine is ready. Your files are in /nexus.";
+        const label = seconds
+          ? "Alpine is ready (" + seconds + "s). Files are in /nexus. Try: apk add nano"
+          : "Alpine is ready. Files are in /nexus. Try: apk add nano";
         this.setStatus(label, 100);
         if (this.view) this.view.win.dataset.bootMs = String(Math.round(performance.now() - this.startedAt));
         return;
@@ -256,6 +322,11 @@
       }
       if (message.type === "rename") {
         renameHost(message.from, message.to);
+        return;
+      }
+      if (message.type === "packages") {
+        const storage = window.NexusStorage;
+        if (storage) storage.settings.set("linux.packages", packageNames(message.text)).catch(() => {});
         return;
       }
       if (message.type === "skipped") {
@@ -381,7 +452,8 @@
         keyButton("↑", "up"),
         keyButton("↓", "down"),
         keyButton("←", "left"),
-        keyButton("→", "right")
+        keyButton("→", "right"),
+        keyButton("Restart", "restart")
       );
       const retry = document.createElement("button");
       retry.type = "button";
@@ -454,6 +526,11 @@
         const button = event.target.closest(".term-key");
         if (!button) return;
         const name = button.dataset.key;
+        if (name === "restart") {
+          const ok = window.confirm("Start Linux again? A command that is still running will stop. Files in /nexus stay, and programs you added are put back.");
+          if (ok) session.restart();
+          return;
+        }
         if (name === "keyboard") {
           term.focus();
           tuneTextarea(term);

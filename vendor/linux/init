@@ -1,4 +1,6 @@
 #!/bin/sh
+# Boots the NEXUS Alpine guest. The package shelf URL is passed on the kernel
+# command line because the image is the same on every host.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
@@ -14,6 +16,9 @@ insmod "$BASE/netfs.ko" 2>/dev/null
 insmod "$BASE/9pnet.ko" 2>/dev/null
 insmod "$BASE/9pnet_virtio.ko" 2>/dev/null
 insmod "$BASE/9p.ko" 2>/dev/null
+insmod "$BASE/failover.ko" 2>/tmp/mod-net.log
+insmod "$BASE/net_failover.ko" 2>>/tmp/mod-net.log
+insmod "$BASE/virtio_net.ko" 2>>/tmp/mod-net.log
 
 mounted=0
 i=0
@@ -28,13 +33,83 @@ done
 
 if [ "$mounted" = 1 ]; then
   echo "Your NEXUS files are in /nexus"
-  echo "Try:  ls /nexus    or    cat /nexus/Documents/Welcome.txt"
 else
   echo "The shared folder did not mount. Linux still works."
 fi
 
+REPO=""
+PROXY=0
+PKGS=""
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    nexus_repo=*) REPO=${arg#nexus_repo=} ;;
+    nexus_proxy=*) PROXY=${arg#nexus_proxy=} ;;
+    nexus_pkgs=*) PKGS=${arg#nexus_pkgs=} ;;
+  esac
+done
+
+bring_net() {
+  # v86's fetch network always offers 192.168.86.100 via 192.168.86.1.
+  # udhcpc needs a packet socket, which this virt kernel does not have,
+  # so the address is set directly. The emulator answers DNS for every name.
+  found=""
+  n=0
+  while [ "$n" -lt 25 ]; do
+    for iface in /sys/class/net/*; do
+      name=$(basename "$iface")
+      [ "$name" = "lo" ] && continue
+      found="$name"
+      break
+    done
+    [ -n "$found" ] && break
+    n=$((n + 1))
+    usleep 100000 2>/dev/null || sleep 1
+  done
+  [ -n "$found" ] || return 1
+  ip link set "$found" up 2>>/tmp/mod-net.log || return 1
+  ip addr add 192.168.86.100/24 dev "$found" 2>>/tmp/mod-net.log || return 1
+  ip route add default via 192.168.86.1 dev "$found" 2>>/tmp/mod-net.log || return 1
+  printf 'nameserver 192.168.86.1\n' > /etc/resolv.conf
+  return 0
+}
+
+write_repos() {
+  {
+    echo "v2 $REPO"
+    if [ "$PROXY" = "1" ]; then
+      echo "v2 http://dl-cdn.alpinelinux.org/alpine/v3.25/main"
+      echo "v2 http://dl-cdn.alpinelinux.org/alpine/v3.25/community"
+    fi
+  } > /etc/apk/repositories
+}
+
+if [ -n "$REPO" ] && bring_net; then
+  write_repos
+  if [ "$PROXY" = "1" ] || [ -n "$PKGS" ]; then
+    if ! apk update --allow-untrusted >/tmp/apk-boot.log 2>&1; then
+      echo "v2 $REPO" > /etc/apk/repositories
+      PROXY=0
+      echo "The extra package site did not answer. Using the programs shipped with NEXUS."
+      apk update --allow-untrusted >>/tmp/apk-boot.log 2>&1 || echo "The program shelf did not answer. The shell still works."
+    fi
+  fi
+  if [ -n "$PKGS" ]; then
+    echo "Putting your programs back…"
+    list=$(printf '%s' "$PKGS" | tr ',' ' ')
+    # names were checked by NEXUS before they were put on the command line
+    apk add --allow-untrusted $list >>/tmp/apk-boot.log 2>&1 || echo "Some programs could not be put back. The shell is still ready."
+  fi
+elif [ -n "$REPO" ]; then
+  echo "Linux has no network in this boot. The shell still works."
+  echo "v2 $REPO" > /etc/apk/repositories
+fi
+
+echo "Install a program with:  apk update && apk add nano"
+echo "Programs on this iPhone:  cat /etc/nexus-shelf"
+
 export HOME=/root
 export TERM=vt100
 export PS1='nexus:~# '
+export ENV=/etc/nexus.ash
 cd /root
-exec setsid cttyhack /bin/sh
+exec setsid cttyhack /bin/sh -l

@@ -406,6 +406,17 @@ button.danger { color: #ffd7de; background: #6e3a48; border-color: transparent; 
 }
 .setting-label { margin: 14px 0 8px; font-size: 12px; color: var(--muted); }
 .block-button { width: 100%; margin: 8px 0; min-height: 44px; }
+.setting-input {
+  width: 100%;
+  min-height: 44px;
+  margin: 6px 0 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #0d1421;
+  color: white;
+  font-size: 16px;
+}
 .wall-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch {
   position: relative;

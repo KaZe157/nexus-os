@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-shell-v3";
+const CACHE_NAME = "nexus-shell-v4";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -20,6 +20,24 @@ const APP_FILES = [
   "./vendor/v86/vgabios.bin",
   "./vendor/linux/vmlinuz",
   "./vendor/linux/initrd.gz",
+  "./vendor/linux/repo/v3.25/shelf/x86/APKINDEX.tar.gz",
+  "./vendor/linux/repo/v3.25/shelf/x86/brotli-libs-1.2.1-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/c-ares-1.34.9-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/curl-8.23.0-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/file-5.48-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/htop-3.5.3-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/less-710-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libcurl-8.23.0-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libidn2-2.3.8-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libmagic-5.48-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libncursesw-6.6_p20261114-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libpsl-0.21.5-r3.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/libunistring-1.4.2-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/lsof-4.99.7-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/nano-9.3-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/ncurses-terminfo-base-6.6_p20261114-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/nghttp2-libs-1.71.0-r0.apk",
+  "./vendor/linux/repo/v3.25/shelf/x86/zstd-libs-1.6.0-r1.apk",
   "./vendor/xterm/xterm.js",
   "./vendor/xterm/xterm.css",
   "./vendor/xterm/addon-fit.js"
