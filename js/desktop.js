@@ -14,6 +14,7 @@
   const APPS = {
     files: { title: "Files", file: "files.js" },
     notes: { title: "Notes", file: "notes.js" },
+    browser: { title: "Browser", file: "browser.js" },
     terminal: { title: "Terminal", file: "terminal.js" },
     calculator: { title: "Calculator", file: "calculator.js" },
     settings: { title: "System Settings", file: "settings.js" },

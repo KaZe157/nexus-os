@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexus-shell-v3";
+const CACHE_NAME = "nexus-shell-v4";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -13,6 +13,9 @@ const APP_FILES = [
   "./js/apps/calculator.js",
   "./js/apps/settings.js",
   "./js/apps/about.js",
+  "./js/apps/browser.js",
+  "./js/browser/webview.js",
+  "./css/browser.css",
   "./vendor/v86/libv86.js",
   "./vendor/v86/v86.wasm",
   "./vendor/v86/v86-fallback.wasm",
