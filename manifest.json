@@ -1,0 +1,11 @@
+{
+  "name": "NEXUS OS",
+  "short_name": "NEXUS",
+  "description": "An experimental local-first desktop environment.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101522",
+  "theme_color": "#101522"
+}
